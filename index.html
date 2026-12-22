@@ -25,7 +25,9 @@ article{border:2px solid #000;padding:12px;margin-bottom:12px}
 .msgs{height:45vh;overflow-y:auto;border:1px solid #000;padding:8px;margin:8px 0;display:flex;flex-direction:column;gap:6px}
 .msg{max-width:80%;border:1px solid #000;padding:6px 10px;white-space:pre-wrap;word-break:break-word;align-self:flex-start}
 .msg.me{background:#000;color:#fff;align-self:flex-end}
-.send{display:flex;gap:6px}.send input{flex:1;min-width:0}
+.send{display:flex;gap:6px}
+#chat{width:100vw;max-width:640px;height:100dvh;max-height:100dvh}
+.quote{border:1px solid #000;padding:8px;margin-top:8px;max-height:22vh;overflow-y:auto;white-space:pre-wrap;word-break:break-word}.send input{flex:1;min-width:0}
 .solved{background:#000;color:#fff;padding:4px 8px;font-size:12px;display:inline-block}
 #pen{position:fixed;left:16px;bottom:16px;width:56px;height:56px;background:#000;color:#fff;font-size:24px}
 #more{display:block;margin:0 auto}
@@ -189,17 +191,20 @@ async function rooms(p) {                          // 글쓴이: 나에게 말 �
   const list = [];
   snap.forEach(c => { list.push({ guest:c.key, ...c.val() }); });
   list.sort((a, b) => b.at - a.at);
-  show(el("b", { textContent:"받은 채팅" }),
+  show(el("div", { className:"row" }, btn("← 뒤로 가기", () => $("#chat").close()), el("b", { textContent:"받은 채팅" })),
     ...(list.length ? list.map(r => el("div", { className:"row", style:"margin-top:8px" },
       btn(clean(r.nick), () => room(p, r.guest, r.nick).catch(fail)),
       p.solved === r.guest && el("span", { className:"solved", textContent:"이 사람이에요 ✓" })))
-      : [el("p", { textContent:"아직 받은 채팅이 없어요." })]),
-    el("div", { className:"row", style:"margin-top:12px" }, btn("닫기", () => $("#chat").close())));
+      : [el("p", { textContent:"아직 받은 채팅이 없어요." })]));
 }
 
 async function room(p, guest, guestNick) {
   const host = p.uid === uid;
   const saved = host ? null : (await get(ref(db, `rooms/${p.id}/${guest}`))).val();
+  const back = btn("← 뒤로 가기", () => $("#chat").close());
+  const post = el("div", { className:"quote" },
+    el("div", { className:"meta", textContent:`${clean(p.nick)} · ${p.game} · 플레이: ${p.forgot ? "기억나지 않음" : clean(p.date) || "-"}` }),
+    el("div", { textContent:clean(p.body) }));
   const title = el("b", { textContent:clean(host ? guestNick : p.nick) + " 님과의 채팅" });
   const box = el("div", { className:"msgs" });
   const nick = !host && !saved && el("input", { type:"text", placeholder:"내 닉네임", maxLength:12, required:true });
@@ -215,8 +220,8 @@ async function room(p, guest, guestNick) {
       load();
     } catch (e) { fail(e); }
   });
-  show(title, box, form, el("div", { className:"row", style:"margin-top:12px" },
-    pick, host && btn("목록", () => rooms(p).catch(fail)), btn("닫기", () => $("#chat").close())));
+  show(el("div", { className:"row" }, back, title), post, box, form,
+    el("div", { className:"row", style:"margin-top:8px" }, pick));
 
   stop = onValue(query(ref(db, `chats/${p.id}/${guest}`), limitToLast(50)), snap => {
     const msgs = [];
@@ -296,13 +301,17 @@ $("#form").onsubmit = async e => {
 
 async function claim() {                            // 메일 링크로 들어온 경우
   const q = new URLSearchParams(location.search);
-  const postId = q.get("post"), key = q.get("key");
+  const postId = q.get("post"), key = q.get("key"), guest = q.get("chat");
   if (!postId || !key) return;
   history.replaceState(null, "", location.pathname);   // 주소창에서 열쇠 지우기
   $("#list").textContent = "글쓴이를 확인하는 중...";
   await mail({ action:"claim", postId, key });
   const owner = (await get(ref(db, `posts/${postId}/uid`))).val();
-  alert(owner === uid ? "확인됐어요! 이제 이 브라우저에서 글을 관리할 수 있어요." : "확인하지 못했어요. 삭제된 글이거나 잘못된 링크예요.");
+  if (owner !== uid) return alert("확인하지 못했어요. 삭제된 글이거나 잘못된 링크예요.");
+  if (!guest) return;
+  const p = (await get(ref(db, `posts/${postId}`))).val();
+  const r = (await get(ref(db, `rooms/${postId}/${guest}`))).val();
+  if (p && r) await room({ id:postId, ...p }, guest, r.nick);
 }
 
 tabs();
