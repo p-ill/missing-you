@@ -210,7 +210,11 @@ async function room(p, guest, guestNick) {
   const box = el("div", { className:"msgs" });
   const nick = !host && !saved && el("input", { type:"text", placeholder:"내 닉네임", maxLength:12, required:true });
   const input = el("input", { type:"text", placeholder:"메시지 (최대 200자)", maxLength:200, required:true });
-  const form = el("form", {}, nick, el("div", { className:"send" }, input, el("button", { className:"primary", textContent:"보내기" })));
+  let asked = false;
+  try { asked = !!localStorage.getItem("mail:" + p.id); } catch {}
+  const email = !host && MAIL_URL && !asked && el("input", { type:"email", placeholder:"답장 알림 받을 이메일 (선택)", maxLength:100 });
+  const hint = email && el("div", { className:"meta", textContent:"이메일을 작성하지 않으면 답장이 와도 알림을 받을 수 없습니다. 첫 메시지를 보낼 때 등록돼요." });
+  const form = el("form", {}, nick, email, hint, el("div", { className:"send" }, input, el("button", { className:"primary", textContent:"보내기" })));
   const pick = host && !p.solved && btn("이 사람이에요", async () => {
     if (!confirm("찾는 사람이 맞나요? 연락처를 교환한 뒤 이 버튼을 눌러주세요. 해당 버튼이 활성화되면 글은 자동으로 하루 뒤에 삭제됩니다.")) return;
     try {
@@ -246,7 +250,17 @@ async function room(p, guest, guestNick) {
     input.value = "";
     try {
       await update(ref(db), changes);
-      if (!host) { myNick = name; if (nick) nick.remove(); mail({ action:"notify", postId:p.id, guest, msgId }); }
+      if (host) mail({ action:"reply", postId:p.id, guest, msgId });
+      else {
+        myNick = name; if (nick) nick.remove();
+        const address = email && email.isConnected ? email.value.trim() : "";
+        if (address) {
+          email.remove(); hint.remove();
+          await mail({ action:"guestRegister", postId:p.id, email:address });
+          try { localStorage.setItem("mail:" + p.id, "1"); } catch {}
+        }
+        mail({ action:"notify", postId:p.id, guest, msgId });
+      }
     } catch (err) { input.value = text; fail(err); }
   };
 }
@@ -306,6 +320,13 @@ async function claim() {                            // 메일 링크로 들어�
   if (!postId || !key) return;
   history.replaceState(null, "", location.pathname);   // 주소창에서 열쇠 지우기
   $("#list").textContent = "글쓴이를 확인하는 중...";
+  if (q.get("as") === "guest") {                       // 답장 메일로 들어온 경우
+    await mail({ action:"guestClaim", postId, key });
+    const p = (await get(ref(db, `posts/${postId}`))).val();
+    const mine = (await get(ref(db, `rooms/${postId}/${uid}`))).val();
+    if (!p || !mine) return alert("채팅을 불러오지 못했어요. 삭제된 글이거나 잘못된 링크예요.");
+    return room({ id:postId, ...p }, uid);
+  }
   await mail({ action:"claim", postId, key });
   const owner = (await get(ref(db, `posts/${postId}/uid`))).val();
   if (owner !== uid) return alert("확인하지 못했어요. 삭제된 글이거나 잘못된 링크예요.");
