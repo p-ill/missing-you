@@ -22,7 +22,10 @@ article{border:2px solid #000;padding:12px;margin-bottom:12px}
 .meta{font-size:12px;color:#555}
 .body{white-space:pre-wrap;word-break:break-word;margin:8px 0}
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-.comment{border-top:1px solid #000;padding:8px 0;word-break:break-word}
+.msgs{height:45vh;overflow-y:auto;border:1px solid #000;padding:8px;margin:8px 0;display:flex;flex-direction:column;gap:6px}
+.msg{max-width:80%;border:1px solid #000;padding:6px 10px;white-space:pre-wrap;word-break:break-word;align-self:flex-start}
+.msg.me{background:#000;color:#fff;align-self:flex-end}
+.send{display:flex;gap:6px}.send input{flex:1;min-width:0}
 .solved{background:#000;color:#fff;padding:4px 8px;font-size:12px;display:inline-block}
 #pen{position:fixed;left:16px;bottom:16px;width:56px;height:56px;background:#000;color:#fff;font-size:24px}
 #more{display:block;margin:0 auto}
@@ -54,7 +57,7 @@ dialog label.inline{display:inline-flex;gap:4px;font-weight:400;margin:0;white-s
   <label>내용 <span class="meta" id="count">0/360</span></label>
   <textarea name="body" rows="6" maxlength="360" required></textarea>
   <div id="mailbox">
-    <label>댓글 알림 받을 이메일 (선택)</label>
+    <label>채팅 알림 받을 이메일 (선택)</label>
     <input type="email" name="email" maxlength="100">
     <div class="meta">알림 발송에만 쓰고, 게시판에는 공개되지 않아요. 글이 삭제되면 함께 지워져요.</div>
   </div>
@@ -64,18 +67,20 @@ dialog label.inline{display:inline-flex;gap:4px;font-weight:400;margin:0;white-s
 </form>
 </dialog>
 
+<dialog id="chat"></dialog>
+
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getDatabase, ref, get, push, update, remove, query, orderByKey, orderByChild, equalTo, limitToLast, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { getDatabase, ref, get, push, update, remove, query, orderByKey, orderByChild, equalTo, limitToLast, serverTimestamp, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 /* ===== 여기만 채우면 돼요 ===== */
 const firebaseConfig = {
-  apiKey: "여기에",
-  authDomain: "여기에",
-  databaseURL: "여기에",
-  projectId: "여기에",
-  appId: "여기에"
+  apiKey: "AIzaSyB4UXXIiqUZofrps8cs3hQGDp49y8871_c",
+  authDomain: "missing-you-b115b.firebaseapp.com",
+  databaseURL: "https://missing-you-b115b-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "missing-you-b115b",
+  appId: "1:534752285567:web:1a0d492cddd885a1b0004a"
 };
 const MAIL_URL = ""; // Apps Script 웹 앱 주소 (비워두면 이메일 칸이 숨겨져요)
 const GAMES = ["러시안 룰렛","둘 중 하나","그리고 아무도 없었다","선물배달24시","먼저 반하면 지는 거야!"];
@@ -139,7 +144,7 @@ async function load() {
     const live = [];
     for (const p of items) {
       if (p.deleteAt && p.deleteAt < Date.now())   // 하루 지난 글 정리
-        update(ref(db), { [`posts/${p.id}`]:null, [`comments/${p.id}`]:null }).catch(() => {});
+        erase(p.id).catch(() => {});
       else live.push(p);
     }
     live.sort((a, b) => b.createdAt - a.createdAt);
@@ -150,69 +155,96 @@ async function load() {
 
 function card(p) {
   const mine = p.uid === uid;
-  const box = el("div", { hidden:true });
-  const toggle = btn("댓글 보기", () => {
-    box.hidden = !box.hidden;
-    toggle.textContent = box.hidden ? "댓글 보기" : "댓글 닫기";
-    if (!box.hidden) comments(p, box).catch(fail);
-  });
   return el("article", {},
     p.deleteAt && el("div", { className:"solved", textContent:"찾았어요! 곧 삭제되는 글" }),
     el("div", {}, el("b", { textContent:clean(p.nick) })),
     el("div", { className:"meta", textContent:`${p.game} · 플레이: ${p.forgot ? "기억나지 않음" : clean(p.date) || "-"} · 작성 ${when(p.createdAt)}` }),
     el("div", { className:"body", textContent:clean(p.body) }),
-    el("div", { className:"row" }, toggle,
+    el("div", { className:"row" },
+      mine ? btn("받은 채팅", () => rooms(p).catch(fail), "primary") : btn("채팅하기", () => room(p, uid).catch(fail), "primary"),
       mine && btn("수정", () => openForm(p)),
       mine && btn("삭제", async () => {
-        if (!confirm("이 글을 삭제할까요?")) return;
+        if (!confirm("이 글을 삭제할까요? 채팅도 함께 지워져요.")) return;
         try {
           await mail({ action:"remove", postId:p.id });
-          await update(ref(db), { [`posts/${p.id}`]:null, [`comments/${p.id}`]:null });
+          await erase(p.id);
           load();
         } catch (e) { fail(e); }
-      })),
-    box);
+      })));
 }
 
-async function comments(p, box) {
-  const snap = await get(ref(db, `comments/${p.id}`));
-  const rows = [];
-  snap.forEach(c => {
-    const v = c.val();
-    rows.push(el("div", { className:"comment" },
-      el("b", { textContent:clean(v.nick) + (v.uid === p.uid ? " (글쓴이)" : "") }),
-      el("div", { textContent:clean(v.body) }),
-      el("div", { className:"row" },
-        p.solved === c.key && el("span", { className:"solved", textContent:"이 사람이에요 ✓" }),
-        p.uid === uid && v.uid !== uid && !p.solved && btn("이 사람이에요", async () => {
-          if (!confirm("이 분이 맞나요? 누르면 되돌릴 수 없어요.")) return;
-          try {
-            const done = { solved:c.key, deleteAt:Date.now() + DAY };
-            await update(ref(db, `posts/${p.id}`), done);
-            alert("축하드려요! 해당 글은 하루 뒤 삭제 돼요.");
-            load();
-          } catch (e) { fail(e); }
-        }),
-        v.uid === uid && btn("삭제", () => remove(ref(db, `comments/${p.id}/${c.key}`)).then(() => comments(p, box)).catch(fail)))));
+const erase = id => update(ref(db), { [`posts/${id}`]:null, [`rooms/${id}`]:null, [`chats/${id}`]:null });
+
+/* ===== 채팅 ===== */
+let stop = null;                                   // 실시간 연결 끊기
+const leave = () => { if (stop) stop(); stop = null; };
+function show(...kids) {
+  leave();
+  $("#chat").replaceChildren(...kids.filter(Boolean));
+  if (!$("#chat").open) $("#chat").showModal();
+}
+
+async function rooms(p) {                          // 글쓴이: 나에게 말 건 사람 목록
+  const snap = await get(ref(db, `rooms/${p.id}`));
+  const list = [];
+  snap.forEach(c => { list.push({ guest:c.key, ...c.val() }); });
+  list.sort((a, b) => b.at - a.at);
+  show(el("b", { textContent:"받은 채팅" }),
+    ...(list.length ? list.map(r => el("div", { className:"row", style:"margin-top:8px" },
+      btn(clean(r.nick), () => room(p, r.guest, r.nick).catch(fail)),
+      p.solved === r.guest && el("span", { className:"solved", textContent:"이 사람이에요 ✓" })))
+      : [el("p", { textContent:"아직 받은 채팅이 없어요." })]),
+    el("div", { className:"row", style:"margin-top:12px" }, btn("닫기", () => $("#chat").close())));
+}
+
+async function room(p, guest, guestNick) {
+  const host = p.uid === uid;
+  const saved = host ? null : (await get(ref(db, `rooms/${p.id}/${guest}`))).val();
+  const title = el("b", { textContent:clean(host ? guestNick : p.nick) + " 님과의 채팅" });
+  const box = el("div", { className:"msgs" });
+  const nick = !host && !saved && el("input", { type:"text", placeholder:"내 닉네임", maxLength:12, required:true });
+  const input = el("input", { type:"text", placeholder:"메시지 (최대 200자)", maxLength:200, required:true });
+  const form = el("form", {}, nick, el("div", { className:"send" }, input, el("button", { className:"primary", textContent:"보내기" })));
+  const pick = host && !p.solved && btn("이 사람이에요", async () => {
+    if (!confirm("이 분이 맞나요? 누르면 되돌릴 수 없어요.")) return;
+    try {
+      const done = { solved:guest, deleteAt:Date.now() + DAY };
+      await update(ref(db, `posts/${p.id}`), done);
+      Object.assign(p, done); pick.remove();
+      alert("축하드려요! 해당 글은 하루 뒤 삭제 돼요.");
+      load();
+    } catch (e) { fail(e); }
   });
-  const nick = el("input", { type:"text", placeholder:"닉네임", maxLength:12, required:true });
-  const body = el("input", { type:"text", placeholder:"댓글 (최대 200자)", maxLength:200, required:true });
-  const send = el("button", { textContent:"등록" });
-  const form = el("form", { className:"comment" }, nick, body, send);
+  show(title, box, form, el("div", { className:"row", style:"margin-top:12px" },
+    pick, host && btn("목록", () => rooms(p).catch(fail)), btn("닫기", () => $("#chat").close())));
+
+  stop = onValue(query(ref(db, `chats/${p.id}/${guest}`), limitToLast(50)), snap => {
+    const msgs = [];
+    snap.forEach(c => {
+      const m = c.val();
+      msgs.push(el("div", { className: (m.from === "host") === host ? "msg me" : "msg", textContent:clean(m.body) }));
+    });
+    box.replaceChildren(...msgs);
+    box.scrollTop = box.scrollHeight;
+  }, fail);
+
+  let myNick = saved?.nick;
   form.onsubmit = async e => {
     e.preventDefault();
-    const n = clean(nick.value.trim()), b = clean(body.value.trim());
-    if (!n || !b) return;
-    send.disabled = true;
+    const text = clean(input.value.trim()).slice(0, 200);
+    const name = host ? "" : myNick || clean(nick.value.trim()).slice(0, 12);
+    if (!text || (!host && !name)) return;
+    const msgId = push(ref(db, `chats/${p.id}/${guest}`)).key;
+    const changes = { [`chats/${p.id}/${guest}/${msgId}`]: { from: host ? "host" : "guest", body:text, createdAt:serverTimestamp() } };
+    if (!host) changes[`rooms/${p.id}/${guest}`] = { nick:name, at:serverTimestamp() };
+    input.value = "";
     try {
-      const c = push(ref(db, `comments/${p.id}`));
-      await update(c, { uid, nick:n, body:b, createdAt:serverTimestamp() });
-      if (p.uid !== uid) mail({ action:"notify", postId:p.id, commentId:c.key });
-      await comments(p, box);
-    } catch (err) { send.disabled = false; fail(err); }
+      await update(ref(db), changes);
+      if (!host) { myNick = name; if (nick) nick.remove(); mail({ action:"notify", postId:p.id, guest, msgId }); }
+    } catch (err) { input.value = text; fail(err); }
   };
-  box.replaceChildren(...rows, form);
 }
+$("#chat").onclose = leave;
 
 function gameButtons() {
   $("#games").replaceChildren(...GAMES.map(g =>
