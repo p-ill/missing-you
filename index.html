@@ -61,6 +61,7 @@ dialog label.inline{display:inline-flex;gap:4px;font-weight:400;margin:0;white-s
   <div id="mailbox">
     <label>채팅 알림 받을 이메일 (선택)</label>
     <input type="email" name="email" maxlength="100">
+    <div class="meta"><b>이메일을 작성하지 않을 시 채팅이 와도 알림을 받을 수 없습니다.</b></div>
     <div class="meta">알림 발송에만 쓰고, 게시판에는 공개되지 않아요. 글이 삭제되면 함께 지워져요.</div>
   </div>
   <div class="row" style="margin-top:12px;justify-content:flex-end">
@@ -211,7 +212,7 @@ async function room(p, guest, guestNick) {
   const input = el("input", { type:"text", placeholder:"메시지 (최대 200자)", maxLength:200, required:true });
   const form = el("form", {}, nick, el("div", { className:"send" }, input, el("button", { className:"primary", textContent:"보내기" })));
   const pick = host && !p.solved && btn("이 사람이에요", async () => {
-    if (!confirm("이 분이 맞나요? 누르면 되돌릴 수 없어요.")) return;
+    if (!confirm("찾는 사람이 맞나요? 연락처를 교환한 뒤 이 버튼을 눌러주세요. 해당 버튼이 활성화되면 글은 자동으로 하루 뒤에 삭제됩니다.")) return;
     try {
       const done = { solved:guest, deleteAt:Date.now() + DAY };
       await update(ref(db, `posts/${p.id}`), done);
