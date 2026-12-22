@@ -29,7 +29,12 @@ article{border:2px solid #000;padding:12px;margin-bottom:12px}
 #chat{width:100vw;max-width:640px;height:100dvh;max-height:100dvh}
 .quote{border:1px solid #000;padding:8px;margin-top:8px;max-height:22vh;overflow-y:auto;white-space:pre-wrap;word-break:break-word}.send input{flex:1;min-width:0}
 .solved{background:#000;color:#fff;padding:4px 8px;font-size:12px;display:inline-block}
-#pen{position:fixed;left:16px;bottom:16px;width:56px;height:56px;background:#000;color:#fff;font-size:24px}
+#pen,#help{position:fixed;bottom:16px;width:56px;height:56px;background:#000;color:#fff;font-size:24px}
+#pen{right:16px}
+#help{left:16px}
+#guide h2{font-size:17px}
+#guide h3{font-size:14px;margin:14px 0 4px;border-bottom:1px solid #000}
+#guide ul{padding-left:18px}
 #more{display:block;margin:0 auto}
 dialog{margin:auto;border:2px solid #000;padding:16px;width:min(94vw,520px);max-height:92vh;overflow:auto}
 dialog label{display:block;font-weight:700;margin:12px 0 4px}
@@ -42,12 +47,49 @@ dialog label.inline{display:inline-flex;gap:4px;font-weight:400;margin:0;white-s
 <main><div id="list">불러오는 중...</div><button id="more" hidden>더 보기</button></main>
 <div class="notice">
 [주의사항]<br>
-· 게시물은 한 브라우저당 1분에 1개만 올릴 수 있어요.<br>
-· 글 수정·삭제는 글을 쓴 그 브라우저에서만 돼요. 시크릿 모드, 앱 안 브라우저, 방문 기록·사이트 데이터 삭제 시에는 권한이 사라질 수 있어요.<br>
-· 전화번호, 주소, 학교 등 개인정보는 적지 마세요.<br>
-· '이 사람이에요'를 누른 글은 하루 뒤 삭제돼요.
+· 게시물은 한 브라우저당 1분에 1개만 올릴 수 있습니다.<br>
+· 글 수정·삭제는 글을 쓴 브라우저에서 가능합니다. 시크릿 모드, 앱 안 브라우저, 방문 기록·사이트 데이터 삭제 시에는 권한이 사라질 수 있습니다.<br>
+· 전화번호, 주소, 학교 등 개인정보는 적지 마십시오.<br>
+· '이 사람이에요'를 누른 글은 하루 뒤 삭제됩니다.
 </div>
 <button id="pen" aria-label="글쓰기">✎</button>
+
+<button id="help" aria-label="사용 방법">?</button>
+
+<dialog id="guide">
+<h2>사용 방법</h2>
+<h3>1. 글 쓰기</h3>
+<ul>
+<li>우측 하단의 ✎ 버튼을 누르면 글을 쓸 수 있습니다.</li>
+<li>닉네임, 플레이한 게임, 날짜, 내용(최대 360자)을 입력합니다. 날짜가 기억나지 않으면 '기억나지 않음'에 체크하면 됩니다.</li>
+<li>게시물은 한 브라우저당 1분에 1개만 올릴 수 있습니다.</li>
+</ul>
+<h3>2. 사람 찾기</h3>
+<ul>
+<li>상단의 게임 탭을 누르면 해당 게임의 글만 볼 수 있습니다.</li>
+<li>찾는 사람이 본인인 것 같으면 '채팅하기'를 누릅니다.</li>
+<li>글쓴이는 본인 글의 '받은 채팅'에서 답장합니다. 채팅은 당사자 두 명의 화면에만 보입니다.</li>
+</ul>
+<h3>3. 이메일 알림</h3>
+<ul>
+<li>글을 쓸 때 또는 첫 채팅을 보낼 때 이메일을 입력하면 알림을 받습니다.</li>
+<li><b>이메일을 작성하지 않으면 채팅이 와도 알림을 받을 수 없습니다.</b></li>
+<li>메일의 '채팅 확인하기'를 누르면 해당 채팅창이 바로 열립니다. 이 메일은 타인에게 전달하지 마십시오.</li>
+<li>알림은 바로 오지 않을 수 있으니 스팸함도 확인해 주십시오. 하루 발송 한도가 있어 알림이 누락될 수 있습니다.</li>
+</ul>
+<h3>4. 찾았을 때</h3>
+<ul>
+<li>연락처를 교환한 뒤, 글쓴이가 채팅창의 '이 사람이에요'를 누릅니다.</li>
+<li>누른 글은 하루 뒤 삭제되며, 되돌릴 수 없습니다.</li>
+</ul>
+<h3>5. 주의사항</h3>
+<ul>
+<li>글 수정·삭제는 글을 쓴 브라우저에서 가능합니다. 시크릿 모드나 앱 안 브라우저는 권한이 사라질 수 있으니 크롬·사파리를 권장합니다.</li>
+<li>전화번호, 주소, 학교 등 개인정보는 게시글에 적지 마십시오.</li>
+<li>비속어는 자동으로 ♡ 처리됩니다.</li>
+</ul>
+<div class="row" style="justify-content:flex-end;margin-top:14px"><button type="button" class="primary" id="guideClose">확인</button></div>
+</dialog>
 
 <dialog id="dlg">
 <form id="form">
@@ -86,7 +128,7 @@ const firebaseConfig = {
   appId: "1:534752285567:web:1a0d492cddd885a1b0004a"
 };
 const MAIL_URL = "https://script.google.com/macros/s/AKfycbyeHazu-czQnIHKJG0ZqN_1YRVV7s1Of-5v3KEpKaiEq7iEK9KrYcSThshsfos7_c9pLA/exec"; // Apps Script 웹 앱 주소 (비워두면 이메일 칸이 숨겨져요)
-const GAMES = ["러시안 룰렛","둘 중 하나","그리고 아무도 없었다","선물배달24시","먼저 반하면 지는 거야!"];
+const GAMES = ["러시안 룰렛","둘 중 하나","그리고 아무도 없었다","선물공장24시","먼저 반하면 지는 거야!"];
 /* ============================= */
 
 /* 비속어 필터 */
@@ -282,6 +324,10 @@ function openForm(p = null) {
 }
 
 $("#pen").onclick = () => uid ? openForm() : alert("접속 중이에요. 잠시만 기다려 주세요.");
+const openGuide = () => { $("#guide").showModal(); $("#guide").scrollTop = 0; };
+$("#help").onclick = openGuide;
+$("#guideClose").onclick = () => $("#guide").close();
+$("#guide").onclose = () => { try { localStorage.setItem("guideSeen", "1"); } catch {} };
 $("#cancel").onclick = () => $("#dlg").close();
 $("#more").onclick = () => { limit += PAGE; load(); };
 $("#form").body.oninput = e => $("#count").textContent = `${e.target.value.length}/360`;
@@ -337,6 +383,9 @@ async function claim() {                            // 메일 링크로 들어�
 }
 
 tabs();
+let seen = false;
+try { seen = !!localStorage.getItem("guideSeen"); } catch {}
+if (!seen && !new URLSearchParams(location.search).get("post")) openGuide();   // 첫 방문 (메일 링크는 제외)
 onAuthStateChanged(auth, user => {
   if (user) { uid = user.uid; claim().finally(load); }
   else signInAnonymously(auth).catch(e => { console.error(e); $("#list").textContent = "접속에 실패했어요."; });
