@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>사람을 찾습니다</title>
+<style>
+*{box-sizing:border-box;border-radius:0;margin:0;padding:0}
+body{background:#fff;color:#000;font:15px/1.6 -apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;padding-bottom:100px}
+header{position:sticky;top:0;background:#fff;border-bottom:2px solid #000;z-index:1}
+h1{font-size:20px;padding:14px 16px 8px}
+nav{display:flex;overflow-x:auto}
+nav button{border:0;border-right:1px solid #000;border-top:1px solid #000;white-space:nowrap}
+main,.notice{max-width:640px;margin:0 auto;padding:12px 16px}
+button,input,textarea{font:inherit;color:#000;background:#fff;border:1px solid #000;padding:8px 12px}
+button{cursor:pointer}
+button.on,button.primary{background:#000;color:#fff}
+input[type=text],input[type=email],textarea{width:100%}
+input[type=checkbox]{accent-color:#000}
+input:disabled{background:#eee}
+article{border:2px solid #000;padding:12px;margin-bottom:12px}
+.meta{font-size:12px;color:#555}
+.body{white-space:pre-wrap;word-break:break-word;margin:8px 0}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.comment{border-top:1px solid #000;padding:8px 0;word-break:break-word}
+.solved{background:#000;color:#fff;padding:4px 8px;font-size:12px;display:inline-block}
+#pen{position:fixed;left:16px;bottom:16px;width:56px;height:56px;background:#000;color:#fff;font-size:24px}
+#more{display:block;margin:0 auto}
+dialog{margin:auto;border:2px solid #000;padding:16px;width:min(94vw,520px);max-height:92vh;overflow:auto}
+dialog label{display:block;font-weight:700;margin:12px 0 4px}
+dialog label.inline{display:inline-flex;gap:4px;font-weight:400;margin:0;white-space:nowrap}
+.notice{font-size:12px;color:#555;border-top:1px solid #000}
+</style>
+</head>
+<body>
+<header><h1>사람을 찾습니다</h1><nav id="tabs"></nav></header>
+<main><div id="list">불러오는 중...</div><button id="more" hidden>더 보기</button></main>
+<div class="notice">
+[주의사항]<br>
+· 게시물은 한 브라우저당 1분에 1개만 올릴 수 있어요.<br>
+· 글 수정·삭제는 글을 쓴 그 브라우저에서만 돼요. 시크릿 모드, 앱 안 브라우저, 방문 기록·사이트 데이터 삭제 시에는 권한이 사라질 수 있어요.<br>
+· 전화번호, 주소, 학교 등 개인정보는 적지 마세요.<br>
+· '이 사람이에요'를 누른 글은 하루 뒤 삭제돼요.
+</div>
+<button id="pen" aria-label="글쓰기">✎</button>
+
+<dialog id="dlg">
+<form id="form">
+  <label>닉네임</label><input type="text" name="nick" maxlength="12" required>
+  <label>플레이한 게임</label><div class="row" id="games"></div>
+  <label>플레이한 날짜</label>
+  <div class="row"><input type="text" name="date" maxlength="30" style="flex:1;width:auto" placeholder="예: 12월 20일 밤쯤">
+  <label class="inline"><input type="checkbox" name="forgot"> 기억나지 않음</label></div>
+  <label>내용 <span class="meta" id="count">0/360</span></label>
+  <textarea name="body" rows="6" maxlength="360" required></textarea>
+  <div id="mailbox">
+    <label>댓글 알림 받을 이메일 (선택)</label>
+    <input type="email" name="email" maxlength="100">
+    <div class="meta">알림 발송에만 쓰고, 게시판에는 공개되지 않아요. 글이 삭제되면 함께 지워져요.</div>
+  </div>
+  <div class="row" style="margin-top:12px;justify-content:flex-end">
+    <button type="button" id="cancel">취소</button><button class="primary" id="submit">올리기</button>
+  </div>
+</form>
+</dialog>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getDatabase, ref, get, push, update, remove, query, orderByKey, orderByChild, equalTo, limitToLast, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+/* ===== 여기만 채우면 돼요 ===== */
+const firebaseConfig = {
+  apiKey: "여기에",
+  authDomain: "여기에",
+  databaseURL: "여기에",
+  projectId: "여기에",
+  appId: "여기에"
+};
+const MAIL_URL = ""; // Apps Script 웹 앱 주소 (비워두면 이메일 칸이 숨겨져요)
+const GAMES = ["러시안 룰렛","둘 중 하나","그리고 아무도 없었다","선물배달24시","먼저 반하면 지는 거야!"];
+/* ============================= */
+
+/* 비속어 필터 */
+const N = "[0-9ㅡㅣ_.,~!@#$%^&*+=\\-|/\\\\·ㆍ'\"]*";          // 글자 사이에 끼워 넣은 기호·숫자
+const S = "(?:(?<![가-힣0-9])([씨씌쒸쓔쑤쓰])\\s+(?=[발팔빨]))"; // 띄어 쓴 '씨 발'
+const BAD = [
+  S + "[발팔빨]",
+  "(?<![가-힣])(?:병\\s+신|시\\s+발)(?![가-힣])",   // 띄어 쓴 '병 신', '시 발'
+  `[씨씌쒸쓔쑤쓰슈쉬싀찌씹]${N}[발팔빨펄벌]`,
+  `(?<!다)시${N}[발팔빨](?![점역견송생급전표행])`,
+  `[씨쒸씌]${N}[바파빠불부]`, "시바(?!견|이누)", "씹", "[썅쌰]", "쌍[놈년]",
+  `[ㅅㅆ]${N}ㅂ`, `ㅂ${N}ㅅ`, `ㅈ${N}ㄹ`, `ㅈ${N}ㄴ`, `ㅁ${N}ㅊ`, "ㅗ{1,}",
+  `[병븅빙]${N}[신싄]`, `[지찌]${N}[랄럴]`, "[좆좃]", `[존졸]${N}[나라](?!맨)`,
+  `[개게]${N}[새세쉐색섀]${N}[끼기키]`, "개[년놈]", `[새쉐섀세]${N}[끼키]`, "미친\\s*[놈년]",
+  "느금", "[니느]애미", "니애비", "엠창",
+  "f+[\\W_]*u+[\\W_]*c+[\\W_]*k+", "s+h+i+t+", "b+i+t+c+h+"
+];
+const BADRE = new RegExp(BAD.join("|"), "gi");
+const clean = t => String(t ?? "").normalize("NFC").replace(/[\u200B-\u200D\uFEFF]/g, "").replace(BADRE, "♡");
+
+const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getDatabase(app);
+const $ = s => document.querySelector(s);
+const DAY = 86400000, PAGE = 20;
+let uid, tab = "전체", limit = PAGE, editing = null, picked = "", loadNo = 0;
+
+function el(tag, props = {}, ...kids) {           // 글자는 항상 텍스트로만 넣어요 (해킹 방지)
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids.filter(Boolean));
+  return e;
+}
+const btn = (text, onclick, cls = "") => el("button", { type:"button", textContent:text, className:cls, onclick });
+const when = t => new Date(t).toLocaleDateString("ko-KR");
+const fail = e => { console.error(e); alert("처리하지 못했어요. 잠시 후 다시 시도해 주세요."); };
+
+async function mail(data) {
+  if (!MAIL_URL) return;
+  try {
+    const idToken = await auth.currentUser.getIdToken();
+    await fetch(MAIL_URL, { method:"POST", mode:"no-cors", keepalive:true, body:JSON.stringify({ ...data, idToken }) });
+  } catch (e) { console.warn(e); }
+}
+
+function tabs() {
+  $("#tabs").replaceChildren(...["전체", ...GAMES].map(g =>
+    btn(g, () => { tab = g; limit = PAGE; tabs(); load(); }, g === tab ? "on" : "")));
+}
+
+async function load() {
+  const no = ++loadNo;
+  const q = tab === "전체"
+    ? query(ref(db, "posts"), orderByKey(), limitToLast(limit))
+    : query(ref(db, "posts"), orderByChild("game"), equalTo(tab), limitToLast(limit));
+  try {
+    const snap = await get(q);
+    if (no !== loadNo) return;
+    const items = [];
+    snap.forEach(c => { items.push({ id:c.key, ...c.val() }); });
+    const live = [];
+    for (const p of items) {
+      if (p.deleteAt && p.deleteAt < Date.now())   // 하루 지난 글 정리
+        update(ref(db), { [`posts/${p.id}`]:null, [`comments/${p.id}`]:null }).catch(() => {});
+      else live.push(p);
+    }
+    live.sort((a, b) => b.createdAt - a.createdAt);
+    $("#list").replaceChildren(...(live.length ? live.map(card) : [el("p", { textContent:"아직 글이 없어요." })]));
+    $("#more").hidden = items.length < limit;
+  } catch (e) { console.error(e); $("#list").textContent = "글을 불러오지 못했어요."; }
+}
+
+function card(p) {
+  const mine = p.uid === uid;
+  const box = el("div", { hidden:true });
+  const toggle = btn("댓글 보기", () => {
+    box.hidden = !box.hidden;
+    toggle.textContent = box.hidden ? "댓글 보기" : "댓글 닫기";
+    if (!box.hidden) comments(p, box).catch(fail);
+  });
+  return el("article", {},
+    p.deleteAt && el("div", { className:"solved", textContent:"찾았어요! 곧 삭제되는 글" }),
+    el("div", {}, el("b", { textContent:clean(p.nick) })),
+    el("div", { className:"meta", textContent:`${p.game} · 플레이: ${p.forgot ? "기억나지 않음" : clean(p.date) || "-"} · 작성 ${when(p.createdAt)}` }),
+    el("div", { className:"body", textContent:clean(p.body) }),
+    el("div", { className:"row" }, toggle,
+      mine && btn("수정", () => openForm(p)),
+      mine && btn("삭제", async () => {
+        if (!confirm("이 글을 삭제할까요?")) return;
+        try {
+          await mail({ action:"remove", postId:p.id });
+          await update(ref(db), { [`posts/${p.id}`]:null, [`comments/${p.id}`]:null });
+          load();
+        } catch (e) { fail(e); }
+      })),
+    box);
+}
+
+async function comments(p, box) {
+  const snap = await get(ref(db, `comments/${p.id}`));
+  const rows = [];
+  snap.forEach(c => {
+    const v = c.val();
+    rows.push(el("div", { className:"comment" },
+      el("b", { textContent:clean(v.nick) + (v.uid === p.uid ? " (글쓴이)" : "") }),
+      el("div", { textContent:clean(v.body) }),
+      el("div", { className:"row" },
+        p.solved === c.key && el("span", { className:"solved", textContent:"이 사람이에요 ✓" }),
+        p.uid === uid && v.uid !== uid && !p.solved && btn("이 사람이에요", async () => {
+          if (!confirm("이 분이 맞나요? 누르면 되돌릴 수 없어요.")) return;
+          try {
+            const done = { solved:c.key, deleteAt:Date.now() + DAY };
+            await update(ref(db, `posts/${p.id}`), done);
+            alert("축하드려요! 해당 글은 하루 뒤 삭제 돼요.");
+            load();
+          } catch (e) { fail(e); }
+        }),
+        v.uid === uid && btn("삭제", () => remove(ref(db, `comments/${p.id}/${c.key}`)).then(() => comments(p, box)).catch(fail)))));
+  });
+  const nick = el("input", { type:"text", placeholder:"닉네임", maxLength:12, required:true });
+  const body = el("input", { type:"text", placeholder:"댓글 (최대 200자)", maxLength:200, required:true });
+  const send = el("button", { textContent:"등록" });
+  const form = el("form", { className:"comment" }, nick, body, send);
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const n = clean(nick.value.trim()), b = clean(body.value.trim());
+    if (!n || !b) return;
+    send.disabled = true;
+    try {
+      const c = push(ref(db, `comments/${p.id}`));
+      await update(c, { uid, nick:n, body:b, createdAt:serverTimestamp() });
+      if (p.uid !== uid) mail({ action:"notify", postId:p.id, commentId:c.key });
+      await comments(p, box);
+    } catch (err) { send.disabled = false; fail(err); }
+  };
+  box.replaceChildren(...rows, form);
+}
+
+function gameButtons() {
+  $("#games").replaceChildren(...GAMES.map(g =>
+    btn(g, () => { picked = g; gameButtons(); }, g === picked ? "on" : "")));
+}
+function openForm(p = null) {
+  const f = $("#form");
+  f.reset(); editing = p; picked = p ? p.game : (tab === "전체" ? "" : tab);
+  if (p) { f.nick.value = p.nick; f.body.value = p.body; f.date.value = p.date || ""; f.forgot.checked = p.forgot; }
+  f.date.disabled = f.forgot.checked;
+  $("#count").textContent = `${f.body.value.length}/360`;
+  $("#mailbox").hidden = !MAIL_URL || !!p;
+  $("#submit").textContent = p ? "수정하기" : "올리기";
+  gameButtons(); $("#dlg").showModal();
+}
+
+$("#pen").onclick = () => uid ? openForm() : alert("접속 중이에요. 잠시만 기다려 주세요.");
+$("#cancel").onclick = () => $("#dlg").close();
+$("#more").onclick = () => { limit += PAGE; load(); };
+$("#form").body.oninput = e => $("#count").textContent = `${e.target.value.length}/360`;
+$("#form").forgot.onchange = e => { const d = $("#form").date; d.disabled = e.target.checked; if (d.disabled) d.value = ""; };
+
+$("#form").onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  if (!picked) return alert("플레이한 게임을 골라주세요.");
+  const data = { nick:clean(f.nick.value.trim()), game:picked, forgot:f.forgot.checked,
+                 date:clean(f.date.value.trim()), body:clean(f.body.value.trim()).slice(0, 360) };
+  if (!data.nick || !data.body) return alert("닉네임과 내용을 적어주세요.");
+  if (!data.forgot && !data.date) return alert("날짜를 적거나 '기억나지 않음'을 체크해 주세요.");
+  $("#submit").disabled = true;
+  try {
+    if (editing) await update(ref(db, `posts/${editing.id}`), data);
+    else {
+      const last = (await get(ref(db, `lastPost/${uid}/at`))).val() || 0;
+      const wait = Math.ceil((last + 60000 - Date.now()) / 1000);
+      if (wait > 0) return alert(`도배 방지를 위해 ${Math.min(wait, 60)}초 뒤에 올릴 수 있어요.`);
+      const id = push(ref(db, "posts")).key;
+      await update(ref(db), {
+        [`posts/${id}`]: { ...data, uid, createdAt:serverTimestamp() },
+        [`lastPost/${uid}`]: { id, at:serverTimestamp() }
+      });
+      if (f.email.value) mail({ action:"register", postId:id, email:f.email.value.trim() });
+    }
+    $("#dlg").close(); load();
+  } catch (err) { fail(err); }
+  finally { $("#submit").disabled = false; }
+};
+
+async function claim() {                            // 메일 링크로 들어온 경우
+  const q = new URLSearchParams(location.search);
+  const postId = q.get("post"), key = q.get("key");
+  if (!postId || !key) return;
+  history.replaceState(null, "", location.pathname);   // 주소창에서 열쇠 지우기
+  $("#list").textContent = "글쓴이를 확인하는 중...";
+  await mail({ action:"claim", postId, key });
+  const owner = (await get(ref(db, `posts/${postId}/uid`))).val();
+  alert(owner === uid ? "확인됐어요! 이제 이 브라우저에서 글을 관리할 수 있어요." : "확인하지 못했어요. 삭제된 글이거나 잘못된 링크예요.");
+}
+
+tabs();
+onAuthStateChanged(auth, user => {
+  if (user) { uid = user.uid; claim().finally(load); }
+  else signInAnonymously(auth).catch(e => { console.error(e); $("#list").textContent = "접속에 실패했어요."; });
+});
+</script>
+</body>
+</html>
